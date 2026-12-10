@@ -1,0 +1,20 @@
+# =============================================================================
+# Optional: ESPHome Device Builder as a container (if Home Assistant runs in
+# Docker, e.g. on a NAS, and you cannot use the ESPHome add-on/app).
+# Open http://<host>:6052 afterwards.
+# network_mode host is needed for mDNS discovery and OTA updates.
+# The first ESP-IDF build takes a while on low-power hosts and needs a few GB.
+# =============================================================================
+services:
+  esphome:
+    image: ghcr.io/esphome/esphome:stable
+    container_name: esphome
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Zurich
+      - ESPHOME_DASHBOARD_USE_PING=true
+      - USERNAME=admin
+      - PASSWORD=CHANGE_ME
+    volumes:
+      - ./config:/config

@@ -1,0 +1,7 @@
+secrets.yaml
+.esphome/
+__pycache__/
+*.pyc
+airvalent_scan_*.jsonl
+airvalent_gatt_*.json
+airvalent_measure_*.csv

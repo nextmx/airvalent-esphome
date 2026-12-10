@@ -1,0 +1,41 @@
+# =============================================================================
+# Example dashboard cards for one AIRVALENT (replace "office" with your
+# entity prefix; the IDs depend on device name and area in Home Assistant).
+# =============================================================================
+type: grid
+cards:
+  - type: heading
+    heading: Office
+    heading_style: subtitle
+  - type: gauge
+    entity: sensor.office_airvalent_co2
+    name: CO₂
+    min: 400
+    max: 2000
+    needle: true
+    severity:
+      green: 400
+      yellow: 1000
+      red: 1400
+    grid_options:
+      columns: 6
+      rows: 2
+  - type: tile
+    entity: sensor.office_airvalent_temperature
+    name: Temperature
+  - type: tile
+    entity: sensor.office_airvalent_humidity
+    name: Humidity
+  - type: tile
+    entity: sensor.office_airvalent_battery
+    name: Battery
+  # Warns when no value arrived for 30 minutes. The template sensors keep the
+  # last value if the ESP32 cannot reach the AIRVALENT, so "unavailable" alone
+  # does not detect this.
+  - type: markdown
+    content: >-
+      {%- set e = 'sensor.office_airvalent_co2' %}
+      {%- if states[e] is none or not states(e) | is_number
+         or (now() - states[e].last_reported).total_seconds() > 1800 %}
+      **AIRVALENT office: no data for 30 minutes**
+      {%- endif %}

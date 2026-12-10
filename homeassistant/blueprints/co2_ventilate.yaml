@@ -1,0 +1,116 @@
+blueprint:
+  name: CO₂ high, ventilate
+  description: >-
+    Sends a notification when CO₂ stays above a threshold while the window is
+    closed, and removes it again when CO₂ drops or the window opens.
+    Works with any CO₂ sensor, e.g. an AIRVALENT read by airvalent-esphome.
+    One automation per room.
+  domain: automation
+  source_url: https://github.com/nextmx/airvalent-esphome/blob/main/homeassistant/blueprints/co2_ventilate.yaml
+  input:
+    co2_sensor:
+      name: CO₂ sensor
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: carbon_dioxide
+    window_sensor:
+      name: Window contact (optional)
+      description: No notification while the window is open.
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    threshold:
+      name: Threshold
+      default: 1200
+      selector:
+        number: {min: 600, max: 3000, step: 50, unit_of_measurement: ppm}
+    clear_below:
+      name: Clear below
+      default: 1100
+      selector:
+        number: {min: 500, max: 3000, step: 50, unit_of_measurement: ppm}
+    duration:
+      name: Minutes above threshold
+      default: 10
+      selector:
+        number: {min: 1, max: 60, unit_of_measurement: min}
+    notify_action:
+      name: Notify action
+      description: e.g. notify.mobile_app_my_phone or a notify group
+      selector:
+        text: {}
+    quiet_start:
+      name: Quiet time start
+      default: "22:00:00"
+      selector:
+        time: {}
+    quiet_end:
+      name: Quiet time end (checked again at this time)
+      default: "07:00:00"
+      selector:
+        time: {}
+
+mode: queued
+
+variables:
+  co2_sensor: !input co2_sensor
+  window_sensor: !input window_sensor
+  threshold: !input threshold
+  notify_action: !input notify_action
+  tag: "co2_{{ co2_sensor | replace('.', '_') }}"
+  room: "{{ area_name(co2_sensor) or state_attr(co2_sensor, 'friendly_name') }}"
+
+trigger_variables:
+  window_trigger: !input window_sensor
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input co2_sensor
+    above: !input threshold
+    for:
+      minutes: !input duration
+    id: high
+  - trigger: time
+    at: !input quiet_end
+    id: high
+  - trigger: numeric_state
+    entity_id: !input co2_sensor
+    below: !input clear_below
+    id: clear
+  - trigger: template
+    value_template: >-
+      {{ window_trigger not in [none, '', []] and is_state(window_trigger, 'on') }}
+    id: clear
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: high
+          - condition: time
+            after: !input quiet_end
+            before: !input quiet_start
+          - condition: template
+            value_template: >-
+              {{ states(co2_sensor) | float(0) > threshold
+                 and (window_sensor in [none, '', []] or is_state(window_sensor, 'off')) }}
+        sequence:
+          - action: "{{ notify_action }}"
+            data:
+              title: "Ventilate: {{ room }}"
+              message: "CO₂ {{ states(co2_sensor) | int(0) }} ppm."
+              data:
+                tag: "{{ tag }}"
+      - conditions:
+          - condition: trigger
+            id: clear
+        sequence:
+          - action: "{{ notify_action }}"
+            data:
+              message: clear_notification
+              data:
+                tag: "{{ tag }}"

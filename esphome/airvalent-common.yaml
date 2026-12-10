@@ -1,0 +1,318 @@
+# =============================================================================
+# airvalent-common.yaml | ESPHome package: AIRVALENT CO2 monitor via Bluetooth
+# -----------------------------------------------------------------------------
+# Reads an AIRVALENT CO2 / temperature / humidity monitor (Aspired SIA) over
+# BLE with an ESP32 (tested: M5Stack ATOM Lite) and exposes the values to
+# Home Assistant through the native ESPHome API.
+#
+# Tested with: AIRVALENT firmware 1.42-20240913, ESPHome 2026.11.2,
+#              Home Assistant 2026.12. Protocol: docs/PROTOCOL.md
+#
+# Usage: put this file next to your device YAML and include it:
+#          packages:
+#            airvalent: !include airvalent-common.yaml
+#        One ESP32 per AIRVALENT.
+#
+# Setup in Home Assistant (device page of the ESP32):
+#   1. "Name" = name printed on the bottom of the AIRVALENT (e.g. AA-XX-YY).
+#      The ESP32 scans for it and stores its MAC ("MAC").
+#   2. Press "Pair" (keeps the connection open for 90 s).
+#   3. Type the 6-digit PIN shown on the AIRVALENT display into "PIN", Enter.
+#      You have about 30 s. Values are read 3 s later, then it disconnects.
+#   Do not pair with "Read now": it disconnects after 8 s.
+#   Name, MAC and the BLE bond survive reboots and firmware updates.
+#
+# Operation: no permanent connection (saves the AIRVALENT battery and keeps
+#   the phone app usable). Every 10 minutes: connect, encrypt with the stored
+#   bond, read measurements and battery, disconnect.
+# =============================================================================
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          if (id(av_mac) != 0) id(av).set_address(id(av_mac));
+      - component.update: av_mac_text
+
+esp32:
+  variant: esp32
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO           # set to DEBUG when troubleshooting
+
+api:
+  actions:
+    # alternative to the "PIN" field: action esphome.<node_name>_pin
+    - action: pin
+      variables:
+        pin: int
+      then:
+        - ble_client.passkey_reply:
+            id: av
+            passkey: !lambda return pin;
+
+ota:
+  - platform: esphome
+    encryption:          # reuses the API encryption key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+captive_portal:
+
+globals:
+  - id: av_mac           # MAC of the AIRVALENT found by name, 0 = not found yet
+    type: uint64_t
+    restore_value: true
+    initial_value: "0"
+
+# -----------------------------------------------------------------------------
+# Bluetooth
+# -----------------------------------------------------------------------------
+esp32_ble:
+  io_capability: keyboard_only     # the ESP32 "types" the PIN
+  auth_req_mode: sc_mitm_bond      # PIN pairing, bond stored permanently
+
+# Find the AIRVALENT by its advertised name. Active scan, because the name
+# may only be in the scan response.
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+  on_ble_advertise:
+    then:
+      - lambda: |-
+          if (id(av_mac) != 0 || id(av_name).state.empty()) return;
+          if (strcasecmp(x.get_name().c_str(), id(av_name).state.c_str()) != 0) return;
+          id(av_mac) = x.address_uint64();
+          id(av).set_address(id(av_mac));
+          id(av_mac_text).publish_state(id(av).address_str());
+          ESP_LOGI("airvalent", "%s found: %s", id(av_name).state.c_str(), id(av).address_str());
+
+# mac_address is mandatory but replaced at boot or after the scan.
+# ESPHome does not start encryption by itself; without a bond the AIRVALENT
+# answers every read with "Insufficient Authentication". The call in
+# on_connect triggers the PIN request the first time and uses the bond later.
+ble_client:
+  - mac_address: 00:00:00:00:00:01
+    id: av
+    auto_connect: false
+    on_connect:
+      then:
+        - lambda: |-
+            esp_ble_set_encryption(id(av).get_remote_bda(), ESP_BLE_SEC_ENCRYPT_MITM);
+        - binary_sensor.template.publish:
+            id: av_connected
+            state: true
+    on_disconnect:
+      then:
+        - binary_sensor.template.publish:
+            id: av_connected
+            state: false
+    on_passkey_request:
+      then:
+        - logger.log:
+            level: WARN
+            format: "AIRVALENT requests PIN: enter it in the \"PIN\" field in Home Assistant"
+
+interval:
+  - interval: 10min       # adjust to the measurement interval set in the app
+    then:
+      - script.execute: read_values
+
+script:
+  - id: read_values
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: return id(av_mac) != 0 && !id(av).connected();
+          then:
+            - ble_client.connect: av
+            # The automatic read right after connecting fails with
+            # "Error reading char ... status=5" (not encrypted yet). Harmless.
+            - delay: 4s
+            - component.update: av_measurement
+            - component.update: av_battery_raw
+            - delay: 4s
+            - ble_client.disconnect: av
+
+  - id: pair
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: return id(av_mac) != 0;
+          then:
+            - ble_client.connect: av
+            - delay: 90s        # time to enter the PIN
+            - component.update: av_measurement
+            - component.update: av_battery_raw
+            - delay: 4s
+            - ble_client.disconnect: av
+          else:
+            - logger.log:
+                level: WARN
+                format: "AIRVALENT not found yet: check the name and the distance"
+
+text:
+  - platform: template
+    id: av_name
+    name: "Name"
+    entity_category: config
+    mode: text
+    max_length: 20
+    optimistic: true
+    restore_value: true
+    set_action:
+      # new name: forget the old MAC and search again
+      - lambda: |-
+          id(av_mac) = 0;
+          id(av_mac_text).publish_state("searching");
+      - ble_client.disconnect: av
+
+number:
+  - platform: template
+    id: av_pin
+    name: "PIN"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 999999
+    step: 1
+    optimistic: true
+    restore_value: false
+    set_action:
+      - ble_client.passkey_reply:
+          id: av
+          passkey: !lambda return (uint32_t) x;
+      # read right after the PIN instead of waiting for the 90 s
+      - script.stop: pair
+      - delay: 3s
+      - component.update: av_measurement
+      - component.update: av_battery_raw
+      - delay: 4s
+      - ble_client.disconnect: av
+
+button:
+  - platform: template
+    name: "Pair"
+    entity_category: config
+    on_press:
+      - script.execute: pair
+  - platform: template
+    name: "Read now"
+    entity_category: diagnostic
+    on_press:
+      - script.execute: read_values
+
+binary_sensor:
+  - platform: template
+    id: av_connected
+    name: "Connected"
+    device_class: connectivity
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    id: av_mac_text
+    name: "MAC"
+    entity_category: diagnostic
+    update_interval: never
+    lambda: |-
+      if (id(av_mac) == 0) return std::string("searching");
+      return std::string(id(av).address_str());
+
+# -----------------------------------------------------------------------------
+# Measurements: 8 bytes, read as a 64-bit little-endian integer
+#   bits 0-14 CO2 ppm | 15-24 temperature 0.1 °C | 25-34 humidity 0.1 %
+#   35-47 pressure hPa | 48-63 time (seconds since 00:00 UTC / 4)
+# The raw BLE sensors are internal because ESPHome sets ble_client sensors to
+# "unknown" on disconnect; Home Assistant gets template sensors instead.
+# -----------------------------------------------------------------------------
+sensor:
+  - platform: ble_client
+    type: characteristic
+    ble_client_id: av
+    id: av_measurement
+    internal: true
+    service_uuid: b81c94a4-6b2b-4d41-9357-0c8229ea02df
+    characteristic_uuid: e8694d30-a155-4fb4-befa-548e64c88965
+    update_interval: never
+    lambda: |-
+      if (x.size() < 8) return NAN;
+      uint64_t v = 0;
+      for (int i = 7; i >= 0; i--) v = (v << 8) | x[i];
+      id(av_co2).publish_state((float) (v & 0x7FFF));
+      id(av_temperature).publish_state(((v >> 15) & 0x3FF) / 10.0f);
+      id(av_humidity).publish_state(((v >> 25) & 0x3FF) / 10.0f);
+      id(av_pressure).publish_state((float) ((v >> 35) & 0x1FFF));
+      return (float) (v & 0x7FFF);
+
+  - platform: ble_client
+    type: characteristic
+    ble_client_id: av
+    id: av_battery_raw
+    internal: true
+    service_uuid: b81c94a4-6b2b-4d41-9357-0c8229ea02df
+    characteristic_uuid: 4baee551-e271-4c74-af17-1cdde92cde1d
+    update_interval: never
+    lambda: |-
+      if (x.empty()) return NAN;
+      id(av_battery).publish_state((float) x[0]);
+      return (float) x[0];
+
+  - platform: template
+    id: av_co2
+    name: "CO2"
+    update_interval: never
+    device_class: carbon_dioxide
+    state_class: measurement
+    unit_of_measurement: ppm
+    accuracy_decimals: 0
+
+  - platform: template
+    id: av_temperature
+    name: "Temperature"
+    update_interval: never
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+
+  - platform: template
+    id: av_humidity
+    name: "Humidity"
+    update_interval: never
+    device_class: humidity
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+
+  - platform: template
+    id: av_pressure
+    name: "Pressure"
+    update_interval: never
+    device_class: atmospheric_pressure
+    state_class: measurement
+    unit_of_measurement: hPa
+    accuracy_decimals: 0
+
+  - platform: template
+    id: av_battery
+    name: "Battery"
+    update_interval: never
+    device_class: battery
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+  - platform: wifi_signal
+    name: "Wi-Fi signal"
+    update_interval: 60s
+    entity_category: diagnostic
