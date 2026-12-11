@@ -12,7 +12,7 @@ You get in Home Assistant: **CO₂, temperature, humidity, air pressure** (not s
 
 ## How it works
 
-* One ESP32 per AIRVALENT, placed within Bluetooth range (a room or two).
+* One ESP32 per AIRVALENT, placed **close to it** (see [Placement](#placement)).
 * You enter the name printed on the bottom of the AIRVALENT (e.g. `AA-XX-YY`) in Home Assistant. The ESP32 finds the device and remembers its MAC address. No MAC in the YAML, the same configuration works for every unit.
 * Pairing once with the PIN from the AIRVALENT display, directly from the Home Assistant device page. The bond is stored on the ESP32.
 * No permanent connection: every 10 minutes connect, read, disconnect. This saves the AIRVALENT battery and keeps the phone app usable (the AIRVALENT accepts several bonds).
@@ -65,6 +65,7 @@ Home Assistant prefixes entity IDs with the area and the device name, which can 
 | `Read now` | read immediately (diagnostic) |
 | `Connected` | BLE connection active (diagnostic) |
 | `MAC` | address found for the name (diagnostic) |
+| `Bluetooth signal` | dBm to the AIRVALENT, measured at each reading (diagnostic) |
 | `Wi-Fi signal` | dBm (diagnostic) |
 
 Values are kept between readings. If the ESP32 cannot reach the AIRVALENT, the last value stays; use `last_reported` to detect stale data (example in [homeassistant/dashboard_card.yaml](homeassistant/dashboard_card.yaml)). Temperature and humidity are floats (e.g. `20.7999992`), use `| round(1)` in templates.
@@ -83,11 +84,24 @@ Values are kept between readings. If the ESP32 cannot reach the AIRVALENT, the l
 | Symptom | Cause / fix |
 |---|---|
 | MAC stays "searching" | Name misspelled, AIRVALENT out of range, or phone app connected. Place the ESP32 closer for the first test. |
+| Readings missing now and then, connecting takes several seconds in the log | Weak Bluetooth link, check `Bluetooth signal` and move the ESP32 closer. |
 | Pairing fails, connection drops after about 30 s | PIN not entered in time. Press **Pair** again. |
 | PIN shown, but values do not arrive | Paired with **Read now** instead of **Pair**. Repeat with **Pair**. |
 | `Error reading char ... status=5` in the log right after connecting | Normal: the first automatic read happens before encryption. |
 | Values stop updating, no "unavailable" | AIRVALENT unreachable; check range and the `last_reported` warning. Since 1.0.1 a failed connection no longer blocks further readings; update the package if you use 1.0.0. |
 | After switching to the package, odd behaviour | Do a clean build in the Device Builder (*⋮ > Clean build files*). |
+
+## Placement
+
+The AIRVALENT transmits weakly. Measured with an M5Stack ATOM Lite: about **-71 dBm at 50 cm** and **-90 dBm at 3.3 m** (same room). Keep the ESP32 within about **1 m** of the AIRVALENT, with line of sight, and check the `Bluetooth signal` entity:
+
+| Bluetooth signal | Rating |
+|---|---|
+| better than -75 dBm | good |
+| -75 to -85 dBm | borderline, single readings may be missed |
+| worse than -85 dBm | too weak, move the ESP32 closer |
+
+A good Wi-Fi signal at the same spot says nothing about the Bluetooth link. Raising the ESP32 transmit power does not help much, because the weak direction is AIRVALENT to ESP32.
 
 ## Battery
 

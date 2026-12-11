@@ -12,7 +12,7 @@ In Home Assistant stehen dann **CO₂, Temperatur, Luftfeuchtigkeit, Luftdruck**
 
 ## Funktionsweise
 
-* Ein ESP32 je AIRVALENT, in Bluetooth-Reichweite (ein bis zwei Räume).
+* Ein ESP32 je AIRVALENT, **nah am Gerät** (siehe [Aufstellung](#aufstellung)).
 * In Home Assistant trägst du den Namen von der Unterseite des AIRVALENT ein (z.B. `AA-XX-YY`). Der ESP32 sucht das Gerät und merkt sich die MAC-Adresse. Keine MAC in der YAML-Datei, dieselbe Konfiguration passt für jedes Gerät.
 * Einmalige Kopplung mit dem PIN vom Display, direkt über die Geräteseite in Home Assistant. Die Kopplung bleibt im ESP32 gespeichert.
 * Keine Dauerverbindung: alle 10 Minuten verbinden, lesen, trennen. Das schont die Batterie des AIRVALENT, und die Handy-App bleibt nutzbar (der AIRVALENT speichert mehrere Kopplungen).
@@ -67,6 +67,7 @@ Home Assistant setzt Bereich und Gerätename vor die ID, daraus wird schnell `se
 | `Read now` | sofort lesen (Diagnose) |
 | `Connected` | Bluetooth-Verbindung aktiv (Diagnose) |
 | `MAC` | zum Namen gefundene Adresse (Diagnose) |
+| `Bluetooth signal` | dBm zum AIRVALENT, bei jedem Lesen gemessen (Diagnose) |
 | `Wi-Fi signal` | dBm (Diagnose) |
 
 Die Werte bleiben zwischen den Messungen stehen. Erreicht der ESP32 den AIRVALENT nicht, bleibt der letzte Wert; veraltete Werte erkennst du über `last_reported` (Beispiel in [homeassistant/dashboard_card.yaml](homeassistant/dashboard_card.yaml)). Temperatur und Feuchte sind Gleitkommazahlen (z.B. `20.7999992`), in Vorlagen `| round(1)` verwenden.
@@ -85,11 +86,24 @@ Die Werte bleiben zwischen den Messungen stehen. Erreicht der ESP32 den AIRVALEN
 | Symptom | Ursache / Lösung |
 |---|---|
 | MAC bleibt auf „searching“ | Name falsch geschrieben, AIRVALENT ausser Reichweite oder App verbunden. ESP32 für den ersten Test näher stellen. |
+| Einzelne Messungen fehlen, Verbindungsaufbau dauert im Log mehrere Sekunden | Schwache Bluetooth-Verbindung, `Bluetooth signal` prüfen und ESP32 näher stellen. |
 | Kopplung scheitert, Verbindung bricht nach etwa 30 s ab | PIN nicht rechtzeitig eingegeben. **Pair** erneut drücken. |
 | PIN angezeigt, aber keine Werte | Mit **Read now** statt **Pair** gekoppelt. Mit **Pair** wiederholen. |
 | `Error reading char ... status=5` im Log direkt nach dem Verbinden | Normal: das erste automatische Lesen kommt vor der Verschlüsselung. |
 | Werte ändern sich nicht mehr, aber nicht „nicht verfügbar“ | AIRVALENT nicht erreichbar; Reichweite und `last_reported`-Warnung prüfen. Seit 1.0.1 blockiert ein fehlgeschlagener Verbindungsaufbau das Lesen nicht mehr; bei Version 1.0.0 das Paket aktualisieren. |
 | Seltsames Verhalten nach Umstellung auf das Paket | Im Device Builder neu kompilieren (*⋮ > Clean build files*). |
+
+## Aufstellung
+
+Der AIRVALENT sendet schwach. Gemessen mit einem M5Stack ATOM Lite: etwa **-71 dBm auf 50 cm** und **-90 dBm auf 3,3 m** (im selben Raum). Den ESP32 deshalb höchstens etwa **1 m** vom AIRVALENT entfernt aufstellen, mit Sichtverbindung, und den Wert `Bluetooth signal` prüfen:
+
+| Bluetooth-Signal | Bewertung |
+|---|---|
+| besser als -75 dBm | gut |
+| -75 bis -85 dBm | grenzwertig, einzelne Messungen können fehlen |
+| schlechter als -85 dBm | zu schwach, ESP32 näher stellen |
+
+Gutes WLAN am selben Platz sagt nichts über die Bluetooth-Verbindung aus. Mehr Sendeleistung am ESP32 hilft kaum, denn die schwache Richtung ist AIRVALENT zum ESP32.
 
 ## Batterie
 

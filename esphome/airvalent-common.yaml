@@ -146,6 +146,7 @@ script:
                   - delay: 4s
                   - component.update: av_measurement
                   - component.update: av_battery_raw
+                  - component.update: av_ble_signal
                   - delay: 4s
                 else:
                   - logger.log:
@@ -348,6 +349,28 @@ sensor:
     device_class: battery
     state_class: measurement
     unit_of_measurement: "%"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+  # Signal strength to the AIRVALENT, measurable only while connected;
+  # internal because ESPHome sets it to "unknown" on disconnect
+  - platform: ble_client
+    type: rssi
+    ble_client_id: av
+    id: av_ble_signal
+    internal: true
+    update_interval: never
+    on_value:
+      - lambda: |-
+          if (!std::isnan(x)) id(av_ble_signal_ha).publish_state(x);
+
+  - platform: template
+    id: av_ble_signal_ha
+    name: "Bluetooth signal"
+    update_interval: never
+    device_class: signal_strength
+    state_class: measurement
+    unit_of_measurement: dBm
     accuracy_decimals: 0
     entity_category: diagnostic
 
