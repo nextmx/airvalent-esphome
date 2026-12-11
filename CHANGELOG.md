@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 (2026-12-11)
+
+* Fix: the ESP32 could crash (`r_assert` in the Bluetooth controller, `bt.c`) while connecting with a weak signal. Version 1.0.1 started the connection directly while the active scan was still running. The connection now goes through the ESPHome BLE tracker, which stops the scan first and gives Bluetooth priority over Wi-Fi during the connection. **Update recommended.**
+
 ## 1.0.1 (2026-12-11)
 
 * Fix: after a failed connection attempt (e.g. weak signal) the ESP32 stopped reading until it was restarted. The blocking `ble_client.connect` / `ble_client.disconnect` actions wait for an event that never arrives in that case. Connecting and disconnecting now use timeouts (30 s / 15 s), and the next interval simply tries again.

@@ -183,7 +183,13 @@ script:
   - id: connect_av
     mode: single
     then:
-      - lambda: id(av).connect();
+      # Not id(av).connect() directly: the connection has to go through the
+      # tracker, which stops the active scan first and gives Bluetooth
+      # priority over Wi-Fi. Connecting directly while scanning crashed the
+      # Bluetooth controller (r_assert bt.c).
+      - lambda: |-
+          if (id(av).state() == esp32_ble_tracker::ClientState::IDLE)
+            id(av).set_state(esp32_ble_tracker::ClientState::DISCOVERED);
       - wait_until:
           condition:
             lambda: return id(av).connected();
