@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 (2026-12-11)
+
+* Fix: after a failed connection attempt (e.g. weak signal) the ESP32 stopped reading until it was restarted. The blocking `ble_client.connect` / `ble_client.disconnect` actions wait for an event that never arrives in that case. Connecting and disconnecting now use timeouts (30 s / 15 s), and the next interval simply tries again.
+
 ## 1.0.0 (2026-12-10)
 
 * ESPHome package `airvalent-common.yaml`: AIRVALENT selected by name from Home Assistant, PIN pairing from the device page, read every 10 minutes without a permanent connection, CO₂, temperature, humidity, pressure, battery.

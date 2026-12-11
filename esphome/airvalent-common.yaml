@@ -125,6 +125,9 @@ interval:
       - script.execute: read_values
 
 script:
+  # Connect and disconnect without the ble_client.connect and
+  # ble_client.disconnect actions: they wait for an event that never arrives
+  # when a connection attempt fails, which blocks the script until reboot.
   - id: read_values
     mode: single
     then:
@@ -132,14 +135,24 @@ script:
           condition:
             lambda: return id(av_mac) != 0 && !id(av).connected();
           then:
-            - ble_client.connect: av
-            # The automatic read right after connecting fails with
-            # "Error reading char ... status=5" (not encrypted yet). Harmless.
-            - delay: 4s
-            - component.update: av_measurement
-            - component.update: av_battery_raw
-            - delay: 4s
-            - ble_client.disconnect: av
+            - script.execute: connect_av
+            - script.wait: connect_av
+            - if:
+                condition:
+                  lambda: return id(av).connected();
+                then:
+                  # The automatic read right after connecting fails with
+                  # "Error reading char ... status=5" (not encrypted yet). Harmless.
+                  - delay: 4s
+                  - component.update: av_measurement
+                  - component.update: av_battery_raw
+                  - delay: 4s
+                else:
+                  - logger.log:
+                      level: WARN
+                      format: "AIRVALENT not reachable, retrying at the next interval"
+            - script.execute: disconnect_av
+            - script.wait: disconnect_av
 
   - id: pair
     mode: single
@@ -148,16 +161,42 @@ script:
           condition:
             lambda: return id(av_mac) != 0;
           then:
-            - ble_client.connect: av
+            - script.execute: connect_av
+            - script.wait: connect_av
             - delay: 90s        # time to enter the PIN
-            - component.update: av_measurement
-            - component.update: av_battery_raw
-            - delay: 4s
-            - ble_client.disconnect: av
+            - if:
+                condition:
+                  lambda: return id(av).connected();
+                then:
+                  - component.update: av_measurement
+                  - component.update: av_battery_raw
+                  - delay: 4s
+            - script.execute: disconnect_av
+            - script.wait: disconnect_av
           else:
             - logger.log:
                 level: WARN
                 format: "AIRVALENT not found yet: check the name and the distance"
+
+  # wait at most 30 s for the connection
+  - id: connect_av
+    mode: single
+    then:
+      - lambda: id(av).connect();
+      - wait_until:
+          condition:
+            lambda: return id(av).connected();
+          timeout: 30s
+
+  # wait at most 15 s for the disconnect
+  - id: disconnect_av
+    mode: single
+    then:
+      - lambda: id(av).disconnect();
+      - wait_until:
+          condition:
+            lambda: return id(av).state() == esp32_ble_tracker::ClientState::IDLE;
+          timeout: 15s
 
 text:
   - platform: template
@@ -173,7 +212,7 @@ text:
       - lambda: |-
           id(av_mac) = 0;
           id(av_mac_text).publish_state("searching");
-      - ble_client.disconnect: av
+          id(av).disconnect();
 
 number:
   - platform: template
@@ -196,7 +235,7 @@ number:
       - component.update: av_measurement
       - component.update: av_battery_raw
       - delay: 4s
-      - ble_client.disconnect: av
+      - script.execute: disconnect_av
 
 button:
   - platform: template

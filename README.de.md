@@ -88,7 +88,7 @@ Die Werte bleiben zwischen den Messungen stehen. Erreicht der ESP32 den AIRVALEN
 | Kopplung scheitert, Verbindung bricht nach etwa 30 s ab | PIN nicht rechtzeitig eingegeben. **Pair** erneut drücken. |
 | PIN angezeigt, aber keine Werte | Mit **Read now** statt **Pair** gekoppelt. Mit **Pair** wiederholen. |
 | `Error reading char ... status=5` im Log direkt nach dem Verbinden | Normal: das erste automatische Lesen kommt vor der Verschlüsselung. |
-| Werte ändern sich nicht mehr, aber nicht „nicht verfügbar“ | AIRVALENT nicht erreichbar; Reichweite und `last_reported`-Warnung prüfen. |
+| Werte ändern sich nicht mehr, aber nicht „nicht verfügbar“ | AIRVALENT nicht erreichbar; Reichweite und `last_reported`-Warnung prüfen. Seit 1.0.1 blockiert ein fehlgeschlagener Verbindungsaufbau das Lesen nicht mehr; bei Version 1.0.0 das Paket aktualisieren. |
 | Seltsames Verhalten nach Umstellung auf das Paket | Im Device Builder neu kompilieren (*⋮ > Clean build files*). |
 
 ## Batterie

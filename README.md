@@ -86,7 +86,7 @@ Values are kept between readings. If the ESP32 cannot reach the AIRVALENT, the l
 | Pairing fails, connection drops after about 30 s | PIN not entered in time. Press **Pair** again. |
 | PIN shown, but values do not arrive | Paired with **Read now** instead of **Pair**. Repeat with **Pair**. |
 | `Error reading char ... status=5` in the log right after connecting | Normal: the first automatic read happens before encryption. |
-| Values stop updating, no "unavailable" | AIRVALENT unreachable; check range and the `last_reported` warning. |
+| Values stop updating, no "unavailable" | AIRVALENT unreachable; check range and the `last_reported` warning. Since 1.0.1 a failed connection no longer blocks further readings; update the package if you use 1.0.0. |
 | After switching to the package, odd behaviour | Do a clean build in the Device Builder (*⋮ > Clean build files*). |
 
 ## Battery
